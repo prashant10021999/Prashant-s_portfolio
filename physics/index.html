@@ -174,6 +174,32 @@ a:focus-visible, button:focus-visible, select:focus-visible {
   #collections .collection,
   #collections .collection:is([data-collection="jee-advanced"], [data-collection="olympiad"]) { min-height: 4.65rem; }
 }
+
+.lesson-library { margin-bottom: 2.3rem; scroll-margin-top: 1rem; }
+.lesson-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 1.25rem 1.75rem;
+  align-items: center;
+}
+.lesson-visual canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--edge);
+  border-radius: .75rem;
+  background: var(--panel);
+}
+.lesson-copy h3 { font: 700 clamp(1.4rem, 3vw, 1.85rem)/1.2 Georgia, serif; }
+.lesson-copy p, .lesson-copy details { margin-top: .65rem; }
+.lesson-copy .lesson-topic { color: var(--gold); font-weight: 650; margin: 0 0 .35rem; }
+.lesson-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .7rem; }
+.lesson-controls button { background: var(--panel); border: 1px solid var(--edge); border-radius: .45rem; padding: .5rem .75rem; }
+.lesson-controls button:first-child { background: var(--gold); color: var(--page); font-weight: 700; }
+.lesson-controls button:disabled { opacity: .5; cursor: default; }
+.lesson-copy summary { cursor: pointer; }
+.lesson-copy summary:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+@media (max-width: 680px) { .lesson-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -195,6 +221,166 @@ a:focus-visible, button:focus-visible, select:focus-visible {
     <figcaption>Light polarisation simulation from my IIT Jodhpur thesis</figcaption>
   </figure>
 </div>
+<section class="workout-results lesson-library" id="video-lessons" aria-labelledby="videos-title">
+  <div class="results-head">
+    <h2 id="videos-title">Video lessons</h2>
+    <a href="https://www.youtube.com/@physicalworld_prashant">Physical World on YouTube</a>
+  </div>
+  <article class="lesson-grid" aria-labelledby="stone-lesson-title">
+    <div class="lesson-visual" hidden>
+      <canvas width="560" height="315" aria-hidden="true"></canvas>
+      <div class="lesson-controls">
+        <button type="button" data-lesson-play>Play lesson</button>
+        <button type="button" data-lesson-prev disabled>Previous</button>
+        <button type="button" data-lesson-next>Next</button>
+        <span data-lesson-time>0:00 / 0:46</span>
+      </div>
+    </div>
+    <div class="lesson-copy">
+      <p class="lesson-topic">Kinematics · 46 seconds</p>
+      <h3 id="stone-lesson-title">Why does the stone keep rising?</h3>
+      <p data-lesson-caption aria-live="polite">You move your hand away while the stone is still moving up. What happens next?</p>
+      <details>
+        <summary>Read the lesson</summary>
+        <p>Once your hand is out of the way, the stone still has upward velocity. Ignoring air resistance, gravity gives it a constant downward acceleration. The stone slows as it rises. At the top, its velocity is zero for an instant and its acceleration is still downward.</p>
+        <p>Taking upward as positive, the velocity–time graph starts above zero and slopes downward at −g. The graph crosses zero at the top of the flight.</p>
+      </details>
+    </div>
+  </article>
+</section>
+<script>
+(() => {
+  const lesson = document.querySelector('#video-lessons');
+  const visual = lesson.querySelector('.lesson-visual');
+  const ctx = visual.querySelector('canvas').getContext('2d');
+  if (!ctx) return;
+  const play = lesson.querySelector('[data-lesson-play]');
+  const previous = lesson.querySelector('[data-lesson-prev]');
+  const next = lesson.querySelector('[data-lesson-next]');
+  const timeLabel = lesson.querySelector('[data-lesson-time]');
+  const caption = lesson.querySelector('[data-lesson-caption]');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const scenes = [
+    [0, 'Make a prediction', 'You move your hand away while the stone is still moving up. What happens next?'],
+    [8, 'At release', 'Your hand stops pushing. The stone is still moving up, and gravity pulls down.'],
+    [18, 'On the way up', 'The upward velocity gets smaller. Gravity accelerates the stone downward.'],
+    [28, 'At the top', 'The velocity is zero for an instant. The acceleration is still downward.'],
+    [37, 'Sketch the graph', 'Take upward as positive. Sketch velocity against time. What is the slope?']
+  ];
+  const duration = 46;
+  const gold = '#f5c78c';
+  const blue = '#80d2f3';
+  let position = 0;
+  let sceneIndex = -1;
+  let request = null;
+  let started = 0;
+  function line(x1, y1, x2, y2, color, width = 2) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  function text(value, x, y, color = '#f9f5ed', size = 21) {
+    ctx.font = 'bold ' + size + 'px system-ui, sans-serif';
+    ctx.fillStyle = color;
+    ctx.fillText(value, x, y);
+  }
+  function arrow(x, y, length, color) {
+    const end = y + length;
+    const base = end - Math.sign(length) * 9;
+    line(x, y, x, end, color, 4);
+    line(x, end, x - 7, base, color, 3);
+    line(x, end, x + 7, base, color, 3);
+  }
+  function render() {
+    const index = scenes.findLastIndex(([start]) => position >= start);
+    const [start, heading, description] = scenes[index];
+    if (index !== sceneIndex) {
+      sceneIndex = index;
+      caption.textContent = description;
+      previous.disabled = index === 0;
+      next.disabled = index === scenes.length - 1;
+    }
+    const timerText = '0:' + String(Math.floor(position)).padStart(2, '0') + ' / 0:46';
+    if (timeLabel.textContent !== timerText) timeLabel.textContent = timerText;
+    const elapsed = position - start;
+    ctx.fillStyle = '#101d2a';
+    ctx.fillRect(0, 0, 560, 315);
+    text(heading, 24, 38);
+    line(24, 55, 536, 55, '#415665');
+    if (index === 4) {
+      line(139, 167, 430, 167, '#c4ced9');
+      line(164, 76, 164, 243, '#c4ced9');
+      text('v', 149, 71);
+      text('t', 438, 173);
+      if (elapsed >= 5) {
+        line(164, 92, 405, 232, blue, 4);
+        text('Slope = −g', 318, 104, gold);
+      } else {
+        text('Pause to sketch', 302, 104, gold, 19);
+      }
+    } else {
+      const progress = reducedMotion.matches ? 0 : elapsed;
+      const rise = Math.min(1, progress / 10);
+      const y = [230 - 35 * Math.min(1, progress / 4), 195, 195 - 82 * (2 * rise - rise * rise), 113][index];
+      line(270, 80, 270, 258, '#415665');
+      if (index === 0 && elapsed < 4) {
+        const shift = Math.max(0, progress - 2) * 38;
+        line(201 - shift, y + 19, 300 - shift, y + 19, '#c7956b', 8);
+      }
+      ctx.fillStyle = gold;
+      ctx.beginPath();
+      ctx.arc(270, y, 15, 0, 2 * Math.PI);
+      ctx.fill();
+      if (index > 0) {
+        arrow(322, y, 58, gold);
+        text('a = −g', 338, y + 35, gold);
+      }
+      if (index === 1 || (index === 2 && rise < .95)) {
+        arrow(218, y, -Math.max(12, 62 * (1 - rise)), blue);
+        text('v upward', 112, y - 12, blue);
+      } else if (index === 3) {
+        text('v = 0', 141, y + 7, blue);
+      }
+      if (index > 0) text('Upward is positive. Ignore air resistance.', 24, 279, '#c4ced9', 17);
+    }
+    line(24, 296, 536, 296, '#415665', 3);
+    if (position > 0) line(24, 296, 24 + 512 * position / duration, 296, gold, 3);
+  }
+  function pause() {
+    if (request !== null) cancelAnimationFrame(request);
+    request = null;
+    play.textContent = position === duration ? 'Replay lesson' : 'Play lesson';
+  }
+  function tick(now) {
+    position = Math.min(duration, (now - started) / 1000);
+    render();
+    if (position === duration) pause();
+    else request = requestAnimationFrame(tick);
+  }
+  play.addEventListener('click', () => {
+    if (request !== null) return pause();
+    if (position === duration) position = 0;
+    started = performance.now() - position * 1000;
+    play.textContent = 'Pause lesson';
+    request = requestAnimationFrame(tick);
+  });
+  function jump(index) {
+    const scene = scenes[index];
+    if (!scene) return;
+    pause();
+    position = scene[0];
+    play.textContent = 'Play lesson';
+    render();
+  }
+  previous.addEventListener('click', () => jump(sceneIndex - 1));
+  next.addEventListener('click', () => jump(sceneIndex + 1));
+  render();
+  visual.hidden = false;
+})();
+</script>
 <section aria-labelledby="collections-title"><h2 id="collections-title">Pick Your Challenge</h2><div id="collections" class="collections"></div></section>
 <section class="workout-results" aria-labelledby="results-title">
 <div class="results-head"><h2 id="results-title">Start Your Workout</h2><span id="status" role="status"></span></div>

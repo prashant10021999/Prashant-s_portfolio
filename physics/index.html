@@ -452,11 +452,6 @@ const advancedParts = new Map([
     ['modern-physics', 'Modern_Physics_Workbook.pdf']
   ]}]
 ]);
-const exerciseRepositories = [...pathfinderParts.values(), ...sbtVolumes.values(), ...[...hcvVolumes.values()].flat(), ...advancedParts.values()]
-  .map(part => part.repository);
-const exercisePending = new Set(exerciseRepositories);
-const exerciseUnavailable = new Set();
-const exerciseCatalogs = new Map();
 const sbtExercises = [1, 2, 3].map(level => ['Level ' + level, 'level-' + level + '.pdf']);
 const hcvExercises = [
   ['Short Answers', 'short-answers.pdf'],
@@ -476,27 +471,6 @@ function chapterFolder(slug, number) {
 }
 function sortSolutions() {
   solutions.sort((a, b) => collator.compare(a.group, b.group) || a.question - b.question);
-}
-function repositoryUrl(repository) {
-  return new URL('../../' + repository + '/', window.location.href);
-}
-async function readCatalog(base) {
-  const response = await fetch(new URL('solutions/index.json', base));
-  if (!response.ok) throw Error('Catalog unavailable');
-  const paths = await response.json();
-  if (!Array.isArray(paths)) throw Error('Invalid catalog');
-  return paths;
-}
-async function loadExerciseCatalog(repository) {
-  try {
-    const paths = await readCatalog(repositoryUrl(repository));
-    exerciseCatalogs.set(repository, new Set(paths));
-  } catch {
-    exerciseUnavailable.add(repository);
-  } finally {
-    exercisePending.delete(repository);
-    render();
-  }
 }
 sortSolutions();
 const cards = document.querySelector('#collections');
@@ -548,35 +522,6 @@ function addPdfDownload(parent, url, label, filename = '') {
   return download;
 }
 function countLabel(count, label) { return count + ' ' + label + (count === 1 ? '' : 's'); }
-const placeholderPdfs = new Map();
-function placeholderPdf(collection, label) {
-  const key = collection + '/' + label;
-  if (placeholderPdfs.has(key)) return placeholderPdfs.get(key);
-  // Collection and chapter labels are ASCII. PDF cross-reference offsets count bytes.
-  const stream = 'BT /F1 22 Tf 52 735 Td (' + collection + ') Tj ' +
-    '/F1 16 Tf 0 -38 Td (' + label + ') Tj ' +
-    '/F1 13 Tf 0 -32 Td (Solutions coming soon) Tj ET\n';
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ' +
-      '/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream'
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets = ['0000000000 65535 f \n'];
-  for (const [index, object] of objects.entries()) {
-    offsets.push(String(pdf.length).padStart(10, '0') + ' 00000 n \n');
-    pdf += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';
-  }
-  const xref = pdf.length;
-  pdf += 'xref\n0 ' + offsets.length + '\n' + offsets.join('') +
-    'trailer\n<< /Size ' + offsets.length + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
-  const url = URL.createObjectURL(new Blob([pdf], {type: 'application/pdf'}));
-  placeholderPdfs.set(key, url);
-  return url;
-}
 function pdfActionGroup(item) {
   const existing = item.querySelector('.pdf-actions');
   if (existing) return existing;
@@ -584,19 +529,19 @@ function pdfActionGroup(item) {
   actions.className = 'pdf-actions';
   return actions;
 }
-function addPdfLinks(item, url, label, placeholderFilename = '', publishedDownload = '') {
+function addPdfLinks(item, viewUrl, label, downloadUrl) {
   const actions = pdfActionGroup(item);
   const view = add(actions, 'a', 'View PDF');
   view.className = 'pdf-action pdf-action--view';
-  view.href = url;
+  view.href = viewUrl;
   view.setAttribute('aria-label', 'View ' + label + ' PDF');
-  const download = addPdfDownload(actions, publishedDownload || url, label, placeholderFilename);
-  if (publishedDownload) download.removeAttribute('download');
+  const download = addPdfDownload(actions, downloadUrl, label);
+  download.removeAttribute('download');
   actions.prepend(view, download);
-  if (placeholderFilename) add(actions, 'small', 'Placeholder');
 }
 const workoutCatalogUrl = "https://script.google.com/macros/s/AKfycbwbcHphxLbFrrLY6uJ6Z4BrHxudchQ5f72u_T_cOcXde2QydpGk1mojw3Ad6sJxLQhr/exec";
 let publishedWorkoutPdfs = {};
+let workoutCatalogStatus = 'loading';
 const driveLinkHosts = new Set(['drive.google.com', 'drive.usercontent.google.com', 'drive.googleusercontent.com', 'docs.google.com']);
 
 function absoluteHttpsLink(value, hosts) {
@@ -612,9 +557,9 @@ function addWorkoutResources(item, entry, label) {
   const download = absoluteHttpsLink(entry?.download, driveLinkHosts);
   const video = absoluteHttpsLink(entry?.video);
   if (view && download) {
-    addPdfLinks(item, view, label, '', download);
+    addPdfLinks(item, view, label, download);
   } else if (entry?.removed) {
-    add(item, 'small', 'Coming soon');
+    add(item, 'small', 'PDF not yet published');
   }
   if (video) {
     const link = add(pdfActionGroup(item), 'a', 'Watch Video');
@@ -626,17 +571,14 @@ function addWorkoutResources(item, entry, label) {
   return Boolean((view && download) || entry?.removed);
 }
 
-function addPdfActions(item, repository, path, label, placeholderFilename) {
+function addPdfActions(item, repository, path, label) {
   if (addWorkoutResources(item, publishedWorkoutPdfs[repository + '/' + path], label)) return;
-  if (exerciseCatalogs.get(repository)?.has('/' + path)) {
-    addPdfLinks(item, new URL(path, repositoryUrl(repository)).href, label);
-  } else if (placeholderFilename) {
-    addPdfLinks(item, placeholderPdf('JEE Advanced Physics', label), label, placeholderFilename);
-  } else {
-    const message = exercisePending.has(repository) ? 'Checking…' :
-      exerciseUnavailable.has(repository) ? 'Temporarily unavailable' : 'Coming soon';
-    add(item, 'small', message);
-  }
+  const messages = {
+    loading: 'Checking PDF availability…',
+    unavailable: 'PDF catalog temporarily unavailable',
+    ready: 'PDF not yet published'
+  };
+  add(item, 'small', messages[workoutCatalogStatus]);
 }
 function renderExerciseChapter(container, repository, slug, number, exercises) {
   add(container, 'h3', 'Chapter ' + number + ' · ' + formatGroup(slug));
@@ -760,7 +702,7 @@ function renderAdvancedBrowser() {
   const item = add(list, 'li', '');
   const label = formatGroup(slug);
   add(item, 'strong', 'Chapter ' + number + ' · ' + label);
-  addPdfActions(item, part.repository, 'solutions/' + filename, label, filename);
+  addPdfActions(item, part.repository, 'solutions/' + filename, label);
 }
 function renderOlympiadBrowser() {
   status.textContent = countLabel(olympiadChapters.size, 'chapter');
@@ -769,16 +711,13 @@ function renderOlympiadBrowser() {
   if (!slug) return;
   const [label, description] = olympiadChapters.get(slug);
   const path = 'solutions/' + slug + '.pdf';
-  const url = new URL(path, repositoryUrl(olympiadRepository)).href;
   add(olympiadChapterDetails, 'h3', label);
   add(olympiadChapterDetails, 'p', description);
   const list = add(olympiadChapterDetails, 'ul', '');
   list.className = 'solution-list';
   const item = add(list, 'li', '');
   add(item, 'strong', 'Chapter solutions');
-  if (!addWorkoutResources(item, publishedWorkoutPdfs[olympiadRepository + '/' + path], label)) {
-    addPdfLinks(item, url, label);
-  }
+  addPdfActions(item, olympiadRepository, path, label);
 }
 function render() {
   for (const button of cards.querySelectorAll('button')) {
@@ -900,7 +839,6 @@ for (const [slug, [label]] of olympiadChapters) {
 olympiadChapterSelect.addEventListener('change', render);
 group.addEventListener('change', render);
 render();
-for (const repository of exerciseRepositories) loadExerciseCatalog(repository);
 if (workoutCatalogUrl) {
   const catalog = new URL(workoutCatalogUrl);
   catalog.searchParams.set('catalog', '1');
@@ -910,8 +848,11 @@ if (workoutCatalogUrl) {
   }).then(entries => {
     if (!entries || typeof entries !== 'object' || Array.isArray(entries)) throw Error('Invalid catalog');
     publishedWorkoutPdfs = entries;
-    render();
-  }).catch(error => console.warn('Drive PDF catalog unavailable:', error.message));
+    workoutCatalogStatus = 'ready';
+  }).catch(error => {
+    workoutCatalogStatus = 'unavailable';
+    console.warn('Drive PDF catalog unavailable:', error.message);
+  }).finally(render);
 }
 </script>
 </body>

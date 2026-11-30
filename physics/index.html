@@ -149,17 +149,72 @@ a:focus-visible, button:focus-visible, select:focus-visible {
   margin: .45rem 0;
 }
 .solution-list li { display: flex; justify-content: space-between; align-items: center; gap: .65rem 1rem; flex-wrap: wrap; }
-.pdf-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-.pdf-actions a {
-  border: 1px solid var(--edge);
-  border-radius: .45rem;
-  padding: .45rem .75rem;
-  font-size: .9rem;
-  font-weight: 700;
-  text-decoration: none;
+.pdf-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-inline-start: auto;
 }
-.pdf-actions a:first-child { background: var(--gold); border-color: var(--gold); color: var(--page); }
-.pdf-actions a:hover { border-color: var(--gold); text-decoration: underline; }
+.pdf-actions .pdf-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 44px;
+  padding: .45rem .85rem;
+  border: 1px solid var(--edge);
+  border-radius: .6rem;
+  background: #1b3041;
+  color: var(--ink);
+  font-size: .84rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.pdf-actions .pdf-action::before {
+  content: '';
+  width: .85rem;
+  height: .85rem;
+  flex: 0 0 auto;
+}
+.pdf-actions .pdf-action--view {
+  background: #efc996;
+  border-color: #f8dbad;
+  color: #162331;
+}
+.pdf-action--view::before {
+  border: 1.5px solid currentColor;
+  border-radius: 75% 18% 75% 18%;
+  background: radial-gradient(circle, currentColor 25%, transparent 29%);
+  transform: rotate(45deg) scale(.82);
+}
+.pdf-action--download::before {
+  background: currentColor;
+  clip-path: polygon(45% 5%, 55% 5%, 55% 53%, 73% 36%, 81% 44%, 50% 75%, 19% 44%, 27% 36%, 45% 53%, 45% 5%, 0 5%, 0 85%, 100% 85%, 100% 96%, 0 96%, 0 5%);
+}
+.pdf-actions .pdf-action--video {
+  background: #223447;
+  border-color: #48617a;
+  color: #e6eefb;
+}
+.pdf-action--video::before {
+  background: #b6cdf1;
+  clip-path: polygon(23% 9%, 92% 50%, 23% 91%);
+}
+.pdf-actions .pdf-action:hover { background: #2b4054; border-color: #8ba2b8; }
+.pdf-actions .pdf-action--view:hover { background: #ffe1b5; border-color: #ffe1b5; }
+.pdf-actions .pdf-action:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+@media (max-width: 600px) {
+  .pdf-actions { flex-basis: 100%; justify-content: flex-start; margin-inline-start: 0; }
+  .pdf-actions .pdf-action { flex: 1 0 auto; padding-inline: .6rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pdf-actions .pdf-action { transition: none; }
+}
 [hidden] { display: none !important; }
 @media (max-width: 680px) {
   nav, main { width: calc(100% - 2rem); }
@@ -674,6 +729,8 @@ function addPdfDownload(parent, url, label, filename = '') {
   download.href = url;
   download.download = filename;
   download.setAttribute('aria-label', 'Download ' + label + ' PDF');
+  download.className = 'pdf-action pdf-action--download';
+  return download;
 }
 function countLabel(count, label) { return count + ' ' + label + (count === 1 ? '' : 's'); }
 const placeholderPdfs = new Map();
@@ -705,13 +762,22 @@ function placeholderPdf(collection, label) {
   placeholderPdfs.set(key, url);
   return url;
 }
-function addPdfLinks(item, url, label, placeholderFilename = '') {
+function pdfActionGroup(item) {
+  const existing = item.querySelector('.pdf-actions');
+  if (existing) return existing;
   const actions = add(item, 'div', '');
   actions.className = 'pdf-actions';
+  return actions;
+}
+function addPdfLinks(item, url, label, placeholderFilename = '', publishedDownload = '') {
+  const actions = pdfActionGroup(item);
   const view = add(actions, 'a', 'View PDF');
+  view.className = 'pdf-action pdf-action--view';
   view.href = url;
   view.setAttribute('aria-label', 'View ' + label + ' PDF');
-  addPdfDownload(actions, url, label, placeholderFilename);
+  const download = addPdfDownload(actions, publishedDownload || url, label, placeholderFilename);
+  if (publishedDownload) download.removeAttribute('download');
+  actions.prepend(view, download);
   if (placeholderFilename) add(actions, 'small', 'Placeholder');
 }
 const workoutCatalogUrl = "https://script.google.com/macros/s/AKfycbwbcHphxLbFrrLY6uJ6Z4BrHxudchQ5f72u_T_cOcXde2QydpGk1mojw3Ad6sJxLQhr/exec";
@@ -731,21 +797,13 @@ function addWorkoutResources(item, entry, label) {
   const download = absoluteHttpsLink(entry?.download, driveLinkHosts);
   const video = absoluteHttpsLink(entry?.video);
   if (view && download) {
-    const actions = add(item, 'div', '');
-    actions.className = 'pdf-actions';
-    const viewLink = add(actions, 'a', 'View PDF');
-    viewLink.href = view;
-    viewLink.setAttribute('aria-label', 'View ' + label + ' PDF');
-    const downloadLink = add(actions, 'a', 'Download PDF');
-    downloadLink.href = download;
-    downloadLink.setAttribute('aria-label', 'Download ' + label + ' PDF');
+    addPdfLinks(item, view, label, '', download);
   } else if (entry?.removed) {
     add(item, 'small', 'Coming soon');
   }
   if (video) {
-    const actions = add(item, 'div', '');
-    actions.className = 'pdf-actions';
-    const link = add(actions, 'a', 'Watch Video');
+    const link = add(pdfActionGroup(item), 'a', 'Watch Video');
+    link.className = 'pdf-action pdf-action--video';
     link.href = video;
     link.target = '_blank';
     link.rel = 'noopener';
